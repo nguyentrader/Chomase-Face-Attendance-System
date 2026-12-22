@@ -40,9 +40,9 @@
 
 static const char *TAG = "TYRANT_CHOMASE";
 
-/* Camera preview rectangle on 240x320 ST7789 LCD */
+/* Camera preview rectangle on 240x320 ST7789 LCD (shifted up to y=43 to leave 101px for employee card) */
 static constexpr int CAMERA_PREVIEW_X = 17;
-static constexpr int CAMERA_PREVIEW_Y = 89;
+static constexpr int CAMERA_PREVIEW_Y = 43;
 static constexpr int CAMERA_PREVIEW_W = 206;
 static constexpr int CAMERA_PREVIEW_H = 136;
 
@@ -69,6 +69,8 @@ struct UiSharedState {
     uint16_t text_color;
     char line1[40];
     char line2[40];
+    char line3[40];
+    char line4[40];
     int64_t banner_expire_us;
     bool persistent;
 };
@@ -233,9 +235,11 @@ static bool read_serial_line(std::string &line_out) {
  * UI STATE HELPERS
  * ========================================================= */
 
-static void ui_set_banner(
+static void ui_set_card(
     const char *line1,
     const char *line2,
+    const char *line3,
+    const char *line4,
     uint16_t text_color,
     uint16_t border_color,
     int64_t hold_us,
@@ -244,12 +248,25 @@ static void ui_set_banner(
     if (xSemaphoreTake(s_ui_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
         std::snprintf(s_ui_state.line1, sizeof(s_ui_state.line1), "%s", line1 ? line1 : "");
         std::snprintf(s_ui_state.line2, sizeof(s_ui_state.line2), "%s", line2 ? line2 : "");
+        std::snprintf(s_ui_state.line3, sizeof(s_ui_state.line3), "%s", line3 ? line3 : "");
+        std::snprintf(s_ui_state.line4, sizeof(s_ui_state.line4), "%s", line4 ? line4 : "");
         s_ui_state.text_color = text_color;
         s_ui_state.border_color = border_color;
         s_ui_state.persistent = persistent;
         s_ui_state.banner_expire_us = persistent ? 0 : (esp_timer_get_time() + hold_us);
         xSemaphoreGive(s_ui_mutex);
     }
+}
+
+static void ui_set_banner(
+    const char *line1,
+    const char *line2,
+    uint16_t text_color,
+    uint16_t border_color,
+    int64_t hold_us,
+    bool persistent = false
+) {
+    ui_set_card(line1, line2, "", "", text_color, border_color, hold_us, persistent);
 }
 
 static void ui_set_box(bool valid, int x1, int y1, int x2, int y2, uint16_t color) {
@@ -292,6 +309,8 @@ static void camera_display_task(void *arg) {
     uint16_t last_text_color = 0xFFFF;
     char last_line1[40] = {0};
     char last_line2[40] = {0};
+    char last_line3[40] = {0};
+    char last_line4[40] = {0};
 
     uint8_t last_sec = 255;
     char last_footer1[40] = {0};
@@ -335,6 +354,8 @@ static void camera_display_task(void *arg) {
         uint16_t target_text_color = DISPLAY_YELLOW;
         char target_line1[40] = "PLEASE LOOK AT THE CAMERA";
         char target_line2[40] = "";
+        char target_line3[40] = "";
+        char target_line4[40] = "";
 
         int64_t now_us = esp_timer_get_time();
         if (xSemaphoreTake(s_ui_mutex, pdMS_TO_TICKS(5)) == pdTRUE) {
@@ -349,6 +370,8 @@ static void camera_display_task(void *arg) {
                 target_text_color = s_ui_state.text_color;
                 std::memcpy(target_line1, s_ui_state.line1, sizeof(target_line1));
                 std::memcpy(target_line2, s_ui_state.line2, sizeof(target_line2));
+                std::memcpy(target_line3, s_ui_state.line3, sizeof(target_line3));
+                std::memcpy(target_line4, s_ui_state.line4, sizeof(target_line4));
             }
             xSemaphoreGive(s_ui_mutex);
         }
@@ -375,11 +398,15 @@ static void camera_display_task(void *arg) {
         }
         if (target_text_color != last_text_color ||
             std::strcmp(target_line1, last_line1) != 0 ||
-            std::strcmp(target_line2, last_line2) != 0) {
-            display_ui_set_status_banner(target_line1, target_line2, target_text_color);
+            std::strcmp(target_line2, last_line2) != 0 ||
+            std::strcmp(target_line3, last_line3) != 0 ||
+            std::strcmp(target_line4, last_line4) != 0) {
+            display_ui_set_status_card(target_line1, target_line2, target_line3, target_line4, target_text_color);
             last_text_color = target_text_color;
             std::memcpy(last_line1, target_line1, sizeof(last_line1));
             std::memcpy(last_line2, target_line2, sizeof(last_line2));
+            std::memcpy(last_line3, target_line3, sizeof(last_line3));
+            std::memcpy(last_line4, target_line4, sizeof(last_line4));
         }
 
         /* Update live RTC clock & Wi-Fi/Web IP footer (~2x per second check) */
@@ -717,7 +744,10 @@ static void face_ai_task(void *arg) {
             has_tracked_face = false;
             ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, DISPLAY_CYAN);
             if (res.enroll_completed) {
-                storage_ensure_employee(res.enroll_name.c_str(), nullptr, nullptr);
+                employee_t existing = {};
+                if (employee_get(res.enroll_name.c_str(), &existing) != ESP_OK) {
+                    storage_ensure_employee(res.enroll_name.c_str(), res.enroll_name.c_str(), "General");
+                }
                 char l1[40];
                 std::snprintf(l1, sizeof(l1), "SAVED: %.20s", res.enroll_name.c_str());
                 ui_set_banner(l1, "READY FOR ATTENDANCE", DISPLAY_GREEN, DISPLAY_GREEN, RESULT_HOLD_US, false);
@@ -766,16 +796,24 @@ static void face_ai_task(void *arg) {
                     rtc_datetime_t dt = {};
                     rtc_timestamp_to_datetime(rec.timestamp, &dt);
 
-                    char l1[40], l2[40];
+                    char ascii_id[28], ascii_dept[28];
+                    to_lcd_ascii(ascii_id, sizeof(ascii_id),
+                                 emp.employee_id[0] != '\0' ? emp.employee_id : res.label.c_str());
+                    to_lcd_ascii(ascii_dept, sizeof(ascii_dept),
+                                 emp.department[0] != '\0' ? emp.department : "GENERAL");
+
+                    char l1[40], l2[40], l3[40], l4[40];
                     std::snprintf(l1, sizeof(l1), "%s: %.20s", is_in ? "IN" : "OUT", ascii_name);
-                    std::snprintf(l2, sizeof(l2), "%02u:%02u:%02u  SCORE: %.2f",
+                    std::snprintf(l2, sizeof(l2), "ID: %.24s", ascii_id);
+                    std::snprintf(l3, sizeof(l3), "DEPT: %.22s", ascii_dept);
+                    std::snprintf(l4, sizeof(l4), "%02u:%02u:%02u  SCORE: %.2f",
                                   static_cast<unsigned>(dt.hour),
                                   static_cast<unsigned>(dt.minute),
                                   static_cast<unsigned>(dt.second),
                                   res.score);
 
                     ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, accent);
-                    ui_set_banner(l1, l2, accent, accent, RESULT_HOLD_US, false);
+                    ui_set_card(l1, l2, l3, l4, accent, accent, RESULT_HOLD_US, false);
 
                     ESP_LOGI(
                         TAG,
@@ -865,8 +903,13 @@ extern "C" void app_main(void) {
         display_ui_set_status_banner("AI INIT FAILED", "CHECK SERIAL LOG", DISPLAY_RED);
         return;
     }
+    /* Only create a default employee entry if a face profile has NO record in employees.bin yet.
+     * Existing employees keep their saved Name, Department, and Active/Locked state across reboots! */
     for (const auto &fname : g_face_ai.get_enrolled_names()) {
-        storage_ensure_employee(fname.c_str(), fname.c_str(), "General");
+        employee_t existing = {};
+        if (employee_get(fname.c_str(), &existing) != ESP_OK) {
+            storage_ensure_employee(fname.c_str(), fname.c_str(), "General");
+        }
     }
 
     /* 4. Initialize Camera (OV3660/OV2640 QVGA 320x240 RGB565, Internal SRAM DMA) */

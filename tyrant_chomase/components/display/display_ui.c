@@ -139,51 +139,83 @@ static void draw_text_center(int center_x, int y, const char *text, uint16_t col
 
 static void draw_status_indicator(int x, int y, uint16_t color)
 {
-    display_fill_rect(x, y, 8, 8, color);
+    display_fill_rect(x, y, 7, 7, color);
 }
 
 esp_err_t display_ui_set_camera_border(uint16_t color)
 {
     esp_err_t ret;
-    ret = display_fill_rect(15, 87, 210, 2, color);
+    ret = display_fill_rect(15, 41, 210, 2, color);
     if (ret != ESP_OK) return ret;
-    ret = display_fill_rect(15, 225, 210, 2, color);
+    ret = display_fill_rect(15, 179, 210, 2, color);
     if (ret != ESP_OK) return ret;
-    ret = display_fill_rect(15, 87, 2, 140, color);
+    ret = display_fill_rect(15, 41, 2, 140, color);
     if (ret != ESP_OK) return ret;
-    return display_fill_rect(223, 87, 2, 140, color);
+    return display_fill_rect(223, 41, 2, 140, color);
 }
 
-esp_err_t display_ui_set_status_banner(const char *line1, const char *line2, uint16_t color)
+esp_err_t display_ui_set_status_card(
+    const char *line1,
+    const char *line2,
+    const char *line3,
+    const char *line4,
+    uint16_t color
+)
 {
-    /* Clear banner band cleanly (y = 234..280) */
-    esp_err_t ret = display_fill_rect(0, 234, DISPLAY_WIDTH, 46, UI_BLACK);
+    /* Clear expanded info card band cleanly (y = 185..285, height = 101px) */
+    esp_err_t ret = display_fill_rect(0, 185, DISPLAY_WIDTH, 101, UI_BLACK);
     if (ret != ESP_OK) return ret;
 
-    bool has_line2 = (line2 != NULL && line2[0] != '\0');
-    if (line1 != NULL && line1[0] != '\0') {
-        int scale1 = (text_width(line1, 2) <= DISPLAY_WIDTH - 10) ? 2 : 1;
-        if (has_line2) {
-            int y1 = (scale1 == 2) ? 238 : 242;
-            draw_text_center(120, y1, line1, color, scale1);
-            draw_text_center(120, 260, line2, UI_WHITE, 1);
-        } else {
-            int y1 = (scale1 == 2) ? 248 : 252;
+    bool has1 = (line1 != NULL && line1[0] != '\0');
+    bool has2 = (line2 != NULL && line2[0] != '\0');
+    bool has3 = (line3 != NULL && line3[0] != '\0');
+    bool has4 = (line4 != NULL && line4[0] != '\0');
+
+    if (has3 || has4) {
+        /* 3-4 line detailed employee card mode */
+        if (has1) {
+            int scale1 = (text_width(line1, 2) <= DISPLAY_WIDTH - 10) ? 2 : 1;
+            int y1 = (scale1 == 2) ? 192 : 196;
             draw_text_center(120, y1, line1, color, scale1);
         }
+        if (has2) {
+            draw_text_center(120, 217, line2, UI_WHITE, 1);
+        }
+        if (has3) {
+            draw_text_center(120, 234, line3, UI_CYAN, 1);
+        }
+        if (has4) {
+            draw_text_center(120, 252, line4, UI_MUTED, 1);
+        }
+    } else if (has1 && has2) {
+        /* 2-line centered alert mode */
+        int scale1 = (text_width(line1, 2) <= DISPLAY_WIDTH - 10) ? 2 : 1;
+        int y1 = (scale1 == 2) ? 214 : 219;
+        draw_text_center(120, y1, line1, color, scale1);
+        draw_text_center(120, 238, line2, UI_WHITE, 1);
+    } else if (has1) {
+        /* Single centered line mode */
+        int scale1 = (text_width(line1, 2) <= DISPLAY_WIDTH - 10) ? 2 : 1;
+        int y1 = (scale1 == 2) ? 226 : 230;
+        draw_text_center(120, y1, line1, color, scale1);
     }
     return ESP_OK;
 }
 
+esp_err_t display_ui_set_status_banner(const char *line1, const char *line2, uint16_t color)
+{
+    return display_ui_set_status_card(line1, line2, NULL, NULL, color);
+}
+
 esp_err_t display_ui_set_datetime(const char *date_str, const char *time_str)
 {
-    esp_err_t ret = display_fill_rect(0, 44, DISPLAY_WIDTH, 18, UI_BLACK);
+    esp_err_t ret = display_fill_rect(0, 23, DISPLAY_WIDTH, 13, UI_BLACK);
     if (ret != ESP_OK) return ret;
     if (date_str != NULL) {
-        draw_text(5, 49, date_str, UI_WHITE, 1);
+        draw_text(5, 26, date_str, UI_WHITE, 1);
     }
     if (time_str != NULL) {
-        draw_text_right(235, 49, time_str, UI_CYAN, 1);
+        draw_text_right(235, 26, time_str, UI_CYAN, 1);
     }
     return ESP_OK;
 }
@@ -195,18 +227,18 @@ esp_err_t display_ui_set_footer_custom(
     const char *server_label
 )
 {
-    esp_err_t ret = display_fill_rect(0, 285, DISPLAY_WIDTH, 35, UI_BLACK);
+    esp_err_t ret = display_fill_rect(0, 290, DISPLAY_WIDTH, 30, UI_BLACK);
     if (ret != ESP_OK) return ret;
 
-    draw_status_indicator(10, 289, wifi_ok ? UI_GREEN : UI_RED);
-    draw_text(23, 289,
+    draw_status_indicator(10, 293, wifi_ok ? UI_GREEN : UI_RED);
+    draw_text(22, 293,
               (wifi_label && wifi_label[0] != '\0')
                   ? wifi_label
                   : (wifi_ok ? "WIFI CONNECTED" : "WIFI OFFLINE"),
               wifi_ok ? UI_GREEN : UI_MUTED, 1);
 
-    draw_status_indicator(10, 307, server_ok ? UI_GREEN : UI_RED);
-    draw_text(23, 307,
+    draw_status_indicator(10, 308, server_ok ? UI_GREEN : UI_RED);
+    draw_text(22, 308,
               (server_label && server_label[0] != '\0')
                   ? server_label
                   : (server_ok ? "SERVER ONLINE" : "LOCAL AI MODE"),
@@ -224,30 +256,33 @@ esp_err_t display_ui_show_home(void)
     esp_err_t ret = display_clear(UI_BLACK);
     if (ret != ESP_OK) return ret;
 
-    /* Header */
-    display_fill_rect(0, 0, DISPLAY_WIDTH, 38, UI_DARK);
+    /* Compact Header (y = 0..21) */
+    display_fill_rect(0, 0, DISPLAY_WIDTH, 22, UI_DARK);
     draw_text(5, 7, "CHOMASE SYSTEM", UI_GREEN, 1);
-    draw_status_indicator(149, 8, UI_GREEN);
+    draw_status_indicator(177, 7, UI_GREEN);
     draw_text_right(235, 7, "AI READY", UI_GREEN, 1);
 
-    /* Date and time placeholder (updated by future RTC component) */
-    display_ui_set_datetime("22-12-2026", "00:00:00");
+    /* Date and time right under header (y = 23..35) */
+    display_ui_set_datetime("23-12-2026", "00:00:00");
 
-    /* Divider */
-    display_fill_rect(5, 69, 230, 1, UI_MUTED);
+    /* Top Divider (y = 37) */
+    display_fill_rect(5, 37, 230, 1, UI_MUTED);
 
-    /* Camera preview border & waiting placeholder */
+    /* Camera preview border & waiting placeholder (y = 41..180) */
     display_ui_set_camera_border(UI_BLUE);
-    display_fill_rect(17, 89, 206, 136, UI_DARK);
-    display_fill_rect(96, 119, 48, 32, UI_MUTED);
-    display_fill_rect(104, 112, 20, 7, UI_MUTED);
-    display_fill_rect(108, 125, 24, 20, UI_DARK);
-    draw_text_center(120, 178, "STARTING AI...", UI_WHITE, 1);
+    display_fill_rect(17, 43, 206, 136, UI_DARK);
+    display_fill_rect(96, 73, 48, 32, UI_MUTED);
+    display_fill_rect(104, 66, 20, 7, UI_MUTED);
+    display_fill_rect(108, 79, 24, 20, UI_DARK);
+    draw_text_center(120, 132, "STARTING AI...", UI_WHITE, 1);
 
-    /* Status banner */
+    /* Expanded Info Card (y = 185..285) */
     display_ui_set_status_banner("INITIALIZING AI", "PLEASE WAIT...", UI_YELLOW);
 
-    /* Footer */
+    /* Bottom Divider (y = 288) */
+    display_fill_rect(5, 288, 230, 1, UI_MUTED);
+
+    /* Compact Footer (y = 290..319) */
     display_ui_set_connection_status(false, false);
 
     return ESP_OK;

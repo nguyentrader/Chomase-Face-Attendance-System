@@ -27,6 +27,18 @@ esp_err_t display_ui_set_status_banner(
 );
 
 /**
+ * @brief Update up to 4 lines in the expanded info card below the camera preview
+ *        (e.g. Status/Name, Employee ID, Department, Time/Score).
+ */
+esp_err_t display_ui_set_status_card(
+    const char *line1,
+    const char *line2,
+    const char *line3,
+    const char *line4,
+    uint16_t color
+);
+
+/**
  * @brief Update the date & time header (hook for future RTC/NTP component).
  */
 esp_err_t display_ui_set_datetime(const char *date_str, const char *time_str);
