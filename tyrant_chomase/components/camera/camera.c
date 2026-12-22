@@ -62,7 +62,8 @@ static const camera_config_t s_camera_config = {
     .frame_size       = FRAMESIZE_QVGA,
     .jpeg_quality     = 12,
 
-    .fb_count         = 2,
+    /* 3 ring buffers in PSRAM so OV3660 never misses VSYNC while LCD draws (>=12-15 FPS) */
+    .fb_count         = 3,
     .fb_location      = CAMERA_FB_IN_PSRAM,
     .grab_mode        = CAMERA_GRAB_LATEST,
 
@@ -101,6 +102,12 @@ esp_err_t camera_init(void)
     if (sensor->id.PID == OV3660_PID) {
         sensor->set_vflip(sensor, 1);
         sensor->set_hmirror(sensor, 1);
+        /* Default esp32-camera OV3660 QVGA locks SYSCLK=20MHz (11.1 FPS).
+         * Raise PLL multiplier 8->10 & pclk_div 4->5: VCO=200MHz (in spec),
+         * SYSCLK=25MHz (~13.9 FPS), while keeping PCLK=10MHz (zero tearing). */
+        if (sensor->set_pll != NULL) {
+            sensor->set_pll(sensor, 0, 10, 1, 0, 0, 2, 1, 5);
+        }
     } else {
         sensor->set_vflip(sensor, 0);
         sensor->set_hmirror(sensor, 1);

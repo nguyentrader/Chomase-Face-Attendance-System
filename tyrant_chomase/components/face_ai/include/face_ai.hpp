@@ -32,7 +32,8 @@ struct FaceAiResult {
     int enroll_target = 0;
     std::string enroll_name;
 
-    /* Recognition decision (when not enrolling) */
+    /* Recognition decision (when not enrolling and !detect_only) */
+    bool detect_only = false;
     bool recognized = false;
     std::string label;
     float score = -1.0f;
@@ -45,11 +46,8 @@ struct FaceAiResult {
 };
 
 /**
- * @brief Self-contained Face Detection + Alignment + MobileFaceNet INT8 (v0.2.0-Full)
- *        + SPIFFS Face Gallery engine for ESP32-S3.
- *
- * Designed as a clean module so future `employee`, `rtc`, and `network` components
- * can enroll/delete/query profiles without retraining the AI model.
+ * @brief Zero-copy RGB565BE Face Detection + Alignment + 16-byte aligned MobileFaceNet INT8
+ *        (v0.2.0-Full) + SPIFFS Face Gallery engine for ESP32-S3.
  */
 class FaceAiEngine {
 public:
@@ -59,9 +57,16 @@ public:
     bool init(bool run_self_test = true);
 
     /**
-     * @brief Run full pipeline on one RGB565 (big-endian) camera frame.
+     * @brief Run pipeline directly on an RGB565 (big-endian) camera frame.
+     * @param detect_only If true, runs only HumanFaceDetect (~40ms) for smooth
+     *                    bounding-box tracking during attendance cooldown, skipping face.espdl.
      */
-    FaceAiResult process_rgb565_frame(const uint8_t *rgb565_buf, int width, int height);
+    FaceAiResult process_rgb565_frame(
+        const uint8_t *rgb565_buf,
+        int width,
+        int height,
+        bool detect_only = false
+    );
 
     /* Profile management (no retraining required) */
     void start_enroll(const std::string &name, int target_samples = 3);
@@ -100,8 +105,8 @@ public:
 
 private:
     bool init_spiffs();
-    bool run_embedding(
-        const uint8_t *frame_rgb888,
+    bool run_embedding_rgb565_be(
+        const uint8_t *frame_rgb565_be,
         int width,
         int height,
         const float landmarks[5][2],
@@ -112,8 +117,6 @@ private:
 
     dl::Model *model_ = nullptr;
     HumanFaceDetect *detector_ = nullptr;
-    uint8_t *rgb888_buf_ = nullptr;
-    int rgb888_capacity_pixels_ = 0;
 
     face_s3::FaceGallery gallery_;
     face_s3::QualityGateConfig quality_cfg_{};

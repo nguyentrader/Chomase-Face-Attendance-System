@@ -99,4 +99,85 @@ inline QualityGateResult check_face_quality(
     return {true, "", brightness, lap_var, yaw_ratio};
 }
 
+// Zero-copy Early-Exit Quality Gate operating directly on OV3660/OV2640 RGB565 (big-endian)
+// without converting the full 320x240 frame to RGB888.
+inline QualityGateResult check_face_quality_rgb565_be(
+    const uint8_t *rgb565_be,
+    int img_w,
+    int img_h,
+    int x1,
+    int y1,
+    int x2,
+    int y2,
+    const float landmarks[5][2],
+    const QualityGateConfig &cfg = QualityGateConfig{}
+) {
+    x1 = std::max(0, std::min(x1, img_w - 1));
+    y1 = std::max(0, std::min(y1, img_h - 1));
+    x2 = std::max(x1 + 1, std::min(x2, img_w));
+    y2 = std::max(y1 + 1, std::min(y2, img_h));
+
+    int fw = x2 - x1;
+    int fh = y2 - y1;
+    if (fw < cfg.min_face_px || fh < cfg.min_face_px) {
+        return {false, "too_small", 0.0f, 0.0f, 0.0f};
+    }
+
+    float dl = std::fabs(landmarks[2][0] - landmarks[0][0]);
+    float dr = std::fabs(landmarks[1][0] - landmarks[2][0]);
+    float dmin = std::max(1.0f, std::min(dl, dr));
+    float dmax = std::max(dl, dr);
+    float yaw_ratio = dmax / dmin;
+    if (yaw_ratio > cfg.max_yaw_ratio) {
+        return {false, "extreme_pose", 0.0f, 0.0f, yaw_ratio};
+    }
+
+    /* Fast integer BT.601 luma directly from RGB565 big-endian */
+    auto luma_at = [&](int x, int y) -> float {
+        int idx = (y * img_w + x) * 2;
+        uint32_t p = (static_cast<uint32_t>(rgb565_be[idx]) << 8) | rgb565_be[idx + 1];
+        uint32_t r5 = (p >> 11) & 0x1F;
+        uint32_t g6 = (p >> 5) & 0x3F;
+        uint32_t b5 = p & 0x1F;
+        uint32_t r8 = (r5 << 3) | (r5 >> 2);
+        uint32_t g8 = (g6 << 2) | (g6 >> 4);
+        uint32_t b8 = (b5 << 3) | (b5 >> 2);
+        return static_cast<float>((77u * r8 + 150u * g8 + 29u * b8) >> 8);
+    };
+
+    double sum_y = 0.0;
+    double sum_lap_sq = 0.0;
+    int count = 0;
+
+    for (int y = y1 + 1; y < y2 - 1; y += 2) {
+        for (int x = x1 + 1; x < x2 - 1; x += 2) {
+            float c = luma_at(x, y);
+            float lap = -4.0f * c + luma_at(x - 1, y) + luma_at(x + 1, y) +
+                        luma_at(x, y - 1) + luma_at(x, y + 1);
+            sum_y += c;
+            sum_lap_sq += static_cast<double>(lap) * static_cast<double>(lap);
+            ++count;
+        }
+    }
+
+    if (count < 16) {
+        return {false, "too_small", 0.0f, 0.0f, yaw_ratio};
+    }
+
+    float brightness = static_cast<float>(sum_y / count);
+    float lap_var = static_cast<float>(sum_lap_sq / count);
+
+    if (brightness < cfg.min_brightness) {
+        return {false, "too_dark", brightness, lap_var, yaw_ratio};
+    }
+    if (brightness > cfg.max_brightness) {
+        return {false, "too_bright", brightness, lap_var, yaw_ratio};
+    }
+    if (lap_var < cfg.min_laplacian_var) {
+        return {false, "too_blurry", brightness, lap_var, yaw_ratio};
+    }
+
+    return {true, "", brightness, lap_var, yaw_ratio};
+}
+
 }  // namespace face_s3

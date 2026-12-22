@@ -51,8 +51,10 @@ static constexpr int64_t FPS_LOG_INTERVAL_US = 5000000LL;       // 5s
 static constexpr int64_t RESULT_HOLD_US = 2800000LL;            // Hold IN/OUT banner 2.8s
 static constexpr int64_t BOX_HOLD_US = 900000LL;                // Hold face box 0.9s
 static constexpr int64_t CHECKIN_COOLDOWN_US = 5000000LL;       // 5s anti-duplicate cooldown
-static constexpr uint32_t AI_IDLE_DELAY_MS = 120;               // Keep PSRAM free for LCD+Wi-Fi
-static constexpr uint32_t AI_ACTIVE_DELAY_MS = 80;
+static constexpr uint32_t AI_IDLE_DELAY_MS = 110;               // Keep PSRAM free for LCD+Wi-Fi
+static constexpr uint32_t AI_ACTIVE_DELAY_MS = 70;
+static constexpr uint32_t AI_TRACK_DELAY_MS = 35;               // ~12 Hz fast box tracking during cooldown
+static constexpr int TRACK_MAX_CENTER_SHIFT_PX = 75;            // Re-run recognition if a new face steps in
 static constexpr size_t MAX_AI_FRAME_BYTES = 320 * 240 * 2;     // QVGA RGB565
 
 /* Safe offline fallback epoch (2020-01-01 00:01:40 UTC) so offline IN/OUT works
@@ -449,7 +451,9 @@ static void camera_display_task(void *arg) {
             fps_start_us = t_disp;
         }
 
-        vTaskDelay(pdMS_TO_TICKS(1));
+        if ((frame_count & 3U) == 0U) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
     }
 }
 
@@ -624,6 +628,11 @@ static void face_ai_task(void *arg) {
 
     std::string last_checked_in_id;
     int64_t last_checked_in_us = 0;
+    uint16_t last_checked_in_color = DISPLAY_GREEN;
+    bool has_tracked_face = false;
+    int tracked_cx = 0;
+    int tracked_cy = 0;
+    int lost_track_frames = 0;
 
     auto release_slot_after = [](uint32_t delay_ms) {
         if (delay_ms > 0) {
@@ -650,11 +659,47 @@ static void face_ai_task(void *arg) {
             xSemaphoreGive(s_frame_mutex);
         }
 
-        tyrant_ai::FaceAiResult res = g_face_ai.process_rgb565_frame(s_ai_frame_buf, w, h);
+        int64_t now_before_us = esp_timer_get_time();
+        bool try_fast_track = has_tracked_face &&
+                              !g_face_ai.is_enrolling() &&
+                              !last_checked_in_id.empty() &&
+                              ((now_before_us - last_checked_in_us) < CHECKIN_COOLDOWN_US);
+
+        tyrant_ai::FaceAiResult res = g_face_ai.process_rgb565_frame(
+            s_ai_frame_buf, w, h, /*detect_only=*/try_fast_track
+        );
 
         if (!res.face_detected) {
+            if (has_tracked_face && ++lost_track_frames >= 4) {
+                has_tracked_face = false;
+            }
             release_slot_after(AI_IDLE_DELAY_MS);
             continue;
+        }
+        lost_track_frames = 0;
+
+        /* Fast cooldown tracking path (~40ms HumanFaceDetect only, skips 388ms face.espdl) */
+        if (try_fast_track && res.detect_only) {
+            int cx = (res.box_x1 + res.box_x2) / 2;
+            int cy = (res.box_y1 + res.box_y2) / 2;
+            int dx = (cx > tracked_cx) ? (cx - tracked_cx) : (tracked_cx - cx);
+            int dy = (cy > tracked_cy) ? (cy - tracked_cy) : (tracked_cy - cy);
+
+            if (dx <= TRACK_MAX_CENTER_SHIFT_PX && dy <= TRACK_MAX_CENTER_SHIFT_PX) {
+                tracked_cx = cx;
+                tracked_cy = cy;
+                ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, last_checked_in_color);
+                release_slot_after(AI_TRACK_DELAY_MS);
+                continue;
+            }
+
+            /* Large position jump -> a different person may have stepped in! Run full recognition now */
+            has_tracked_face = false;
+            res = g_face_ai.process_rgb565_frame(s_ai_frame_buf, w, h, /*detect_only=*/false);
+            if (!res.face_detected) {
+                release_slot_after(AI_IDLE_DELAY_MS);
+                continue;
+            }
         }
 
         if (!res.quality_passed) {
@@ -669,6 +714,7 @@ static void face_ai_task(void *arg) {
         }
 
         if (res.enrolling) {
+            has_tracked_face = false;
             ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, DISPLAY_CYAN);
             if (res.enroll_completed) {
                 storage_ensure_employee(res.enroll_name.c_str(), nullptr, nullptr);
@@ -701,6 +747,10 @@ static void face_ai_task(void *arg) {
             to_lcd_ascii(ascii_name, sizeof(ascii_name),
                          emp.name[0] != '\0' ? emp.name : res.label.c_str());
 
+            tracked_cx = (res.box_x1 + res.box_x2) / 2;
+            tracked_cy = (res.box_y1 + res.box_y2) / 2;
+            has_tracked_face = true;
+
             if (!in_cooldown) {
                 attendance_record_t rec = {};
                 esp_err_t att_err = attendance_process(res.label.c_str(), &rec);
@@ -711,6 +761,7 @@ static void face_ai_task(void *arg) {
 
                     bool is_in = (rec.direction == ATTENDANCE_DIRECTION_IN);
                     uint16_t accent = is_in ? DISPLAY_GREEN : DISPLAY_CYAN;
+                    last_checked_in_color = accent;
 
                     rtc_datetime_t dt = {};
                     rtc_timestamp_to_datetime(rec.timestamp, &dt);
@@ -728,26 +779,29 @@ static void face_ai_task(void *arg) {
 
                     ESP_LOGI(
                         TAG,
-                        "[CHAM CONG #%lu] %s (%s) -> %s | cosine=%.4f | total=%.1fms",
+                        "[CHAM CONG #%lu] %s (%s) -> %s | cosine=%.4f | det=%.1fms align=%.1fms mfn=%.1fms total=%.1fms",
                         static_cast<unsigned long>(rec.record_id),
                         res.label.c_str(),
                         emp.name,
                         is_in ? "CHECK-IN" : "CHECK-OUT",
                         res.score,
+                        res.det_ms,
+                        res.align_ms,
+                        res.infer_ms,
                         res.total_ms
                     );
 
-                    /* Wake background sync worker to push to Webhook / update Web UI */
                     sync_notify_new_record();
                 } else {
+                    has_tracked_face = false;
                     ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, DISPLAY_YELLOW);
                     ui_set_banner("EMPLOYEE INACTIVE", ascii_name, DISPLAY_YELLOW, DISPLAY_YELLOW, RESULT_HOLD_US, false);
                 }
             } else {
-                /* Still inside 5s cooldown: keep bounding box active without creating duplicate record */
-                ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, DISPLAY_GREEN);
+                ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, last_checked_in_color);
             }
         } else {
+            has_tracked_face = false;
             ui_set_box(true, res.box_x1, res.box_y1, res.box_x2, res.box_y2, DISPLAY_RED);
 
             char l2[40];
@@ -756,8 +810,8 @@ static void face_ai_task(void *arg) {
 
             ESP_LOGI(
                 TAG,
-                "[CHAM CONG] %s | cosine=%.4f | total=%.1fms",
-                res.label.c_str(), res.score, res.total_ms
+                "[CHAM CONG] %s | cosine=%.4f | det=%.1fms align=%.1fms mfn=%.1fms total=%.1fms",
+                res.label.c_str(), res.score, res.det_ms, res.align_ms, res.infer_ms, res.total_ms
             );
         }
 
