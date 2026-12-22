@@ -1,0 +1,263 @@
+{
+  "package_name": "face_s3_v0.1.0",
+  "version": "0.1.0",
+  "status": "CANDIDATE_SERVER_VALIDATED_PENDING_S3_BENCHMARK",
+  "hardware_measurement_status": "Chưa đo trên ESP32-S3",
+  "model": {
+    "file": "face.espdl",
+    "sha256": "d19dd7f5e9cf9dcf4fa49160edf027aff821af40751350b6675f57baa7289f87",
+    "file_bytes": 3539040,
+    "weights_raw_bytes": 3432864,
+    "embedded_test_total_bytes": 38144,
+    "format": "EDL2",
+    "ir_version": 6,
+    "quantization": "w8a8 (INT8 weights & activations, per-tensor power-of-2 scale)",
+    "target_chip": "esp32s3",
+    "params": 3400448,
+    "macs_per_image": 440444928,
+    "peak_live_activation_int8_bytes_est": 802816
+  },
+  "source_and_license": {
+    "checkpoint": "InsightFace buffalo_s / w600k_mbf.onnx (MobileFaceNet)",
+    "source_url": "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_s.zip",
+    "checkpoint_sha256": "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
+    "license": "Chỉ dành cho nghiên cứu phi thương mại (InsightFace model zoo / WebFace600K). Không sử dụng cho mục đích thương mại nếu chưa thay trọng số có giấy phép phù hợp.",
+    "eval_and_test_data": "LFW-funneled (tập dữ liệu nghiên cứu công khai, không chứa dữ liệu sinh trắc học nội bộ/riêng tư)."
+  },
+  "toolchain": {
+    "esp_ppq": "1.3.12",
+    "torch": "2.5.1+cu118",
+    "onnx": "1.19.1",
+    "onnxruntime": "1.23.2",
+    "recommended_esp_dl": "esp-dl >= v3.1.0",
+    "recommended_esp_idf": "ESP-IDF >= v5.3"
+  },
+  "runtime_tensors": {
+    "input": {
+      "name": "input.1",
+      "dtype": "INT8",
+      "endianness": "little",
+      "layout": "NHWC",
+      "shape": [
+        1,
+        112,
+        112,
+        3
+      ],
+      "exponent": -7,
+      "scale": 0.0078125,
+      "bytes": 37632,
+      "color_order": "RGB",
+      "pixel_to_float": "(pixel_uint8 - 127.5) / 127.5",
+      "float_to_int8": "clip(round(x_float / 2^-7), -128, 127)",
+      "direct_pixel_to_int8": "clip(round((pixel_uint8 - 127.5) * (128.0 / 127.5)), -128, 127)"
+    },
+    "output": {
+      "name": "516",
+      "dtype": "INT8",
+      "endianness": "little",
+      "layout": "NC",
+      "shape": [
+        1,
+        512
+      ],
+      "exponent": -5,
+      "scale": 0.03125,
+      "bytes": 512,
+      "int8_to_float": "q_int8 * 2^-5"
+    }
+  },
+  "alignment": {
+    "transform": "2D similarity transform (Umeyama closed-form, scale + rotation + translation, no reflection)",
+    "output_size": [
+      112,
+      112
+    ],
+    "interpolation": "bilinear (cv2.INTER_LINEAR)",
+    "border_mode": "constant 0 (0, 0, 0)",
+    "landmark_order": [
+      "left_eye",
+      "right_eye",
+      "nose",
+      "left_mouth",
+      "right_mouth"
+    ],
+    "landmark_convention": "Tọa độ ảnh (gốc trên-trái); left/right theo góc nhìn người xem ảnh (left_eye có x nhỏ hơn right_eye).",
+    "target_points_112": [
+      [
+        38.29460144042969,
+        51.6963005065918
+      ],
+      [
+        73.53179931640625,
+        51.501399993896484
+      ],
+      [
+        56.02519989013672,
+        71.73660278320312
+      ],
+      [
+        41.54930114746094,
+        92.3655014038086
+      ],
+      [
+        70.72989654541016,
+        92.2041015625
+      ]
+    ],
+    "server_detector_note": "Landmark trên server được trích bằng InsightFace SCRFD det_500m.onnx; trên ESP32-S3 dự kiến dùng ESP-DL MSR+MNP, cần kiểm tra lại độ lệch landmark trên thiết bị."
+  },
+  "matching": {
+    "metric": "cosine_similarity_1_to_N",
+    "embedding_normalization": "L2-normalize từng vector (bỏ vector không hữu hạn hoặc chuẩn <= 1e-12).",
+    "enrollment_rule": "Trung bình 3-5 vector đã chuẩn hóa L2 từ buổi đăng ký, sau đó chuẩn hóa L2 lần nữa. Phải tạo lại toàn bộ mẫu khi đổi phiên bản model.",
+    "threshold": 0.385,
+    "tie_eps": 1e-07,
+    "rejection_rules": [
+      "Trả về UNKNOWN nếu danh sách đăng ký rỗng",
+      "Trả về UNKNOWN nếu điểm cosine cao nhất < threshold",
+      "Trả về UNKNOWN nếu đồng hạng cao nhất (|best - second_best| <= 1e-7)"
+    ],
+    "anti_spoofing": "KHÔNG bao gồm chống giả mạo ảnh/video (liveness detection)."
+  },
+  "server_evaluation_summary": {
+    "dataset": {
+      "enroll": {
+        "n_trials": 120,
+        "n_identities": 30
+      },
+      "val_enrolled": {
+        "n_trials": 357,
+        "n_identities": 30
+      },
+      "test_enrolled": {
+        "n_trials": 534,
+        "n_identities": 30
+      },
+      "val_unknown": {
+        "n_trials": 300,
+        "n_identities": 300
+      },
+      "test_unknown": {
+        "n_trials": 300,
+        "n_identities": 300
+      },
+      "calib": {
+        "n_trials": 512,
+        "n_identities": 512
+      }
+    },
+    "calib_samples": 512,
+    "validation_fp32": {
+      "threshold": 0.465,
+      "n_enrolled_trials": 357,
+      "n_unknown_trials": 300,
+      "correct_id": 357,
+      "wrong_id": 0,
+      "false_reject": 0,
+      "false_accept": 0,
+      "tir": 1.0,
+      "fpir": 0.0,
+      "wrong_id_rate": 0.0,
+      "frr": 0.0
+    },
+    "validation_int8": {
+      "threshold": 0.385,
+      "n_enrolled_trials": 357,
+      "n_unknown_trials": 300,
+      "correct_id": 357,
+      "wrong_id": 0,
+      "false_reject": 0,
+      "false_accept": 0,
+      "tir": 1.0,
+      "fpir": 0.0,
+      "wrong_id_rate": 0.0,
+      "frr": 0.0
+    },
+    "validation_tir_drop_pp": 0.0,
+    "locked_test_fp32": {
+      "threshold": 0.465,
+      "n_enrolled_trials": 534,
+      "n_unknown_trials": 300,
+      "correct_id": 531,
+      "wrong_id": 0,
+      "false_reject": 3,
+      "false_accept": 0,
+      "tir": 0.9943820224719101,
+      "fpir": 0.0,
+      "wrong_id_rate": 0.0,
+      "frr": 0.0056179775280898875
+    },
+    "locked_test_int8": {
+      "threshold": 0.385,
+      "n_enrolled_trials": 534,
+      "n_unknown_trials": 300,
+      "correct_id": 533,
+      "wrong_id": 0,
+      "false_reject": 1,
+      "false_accept": 0,
+      "tir": 0.99812734082397,
+      "fpir": 0.0,
+      "wrong_id_rate": 0.0,
+      "frr": 0.0018726591760299626
+    },
+    "locked_test_tir_drop_pp": -0.375,
+    "val_embedding_cosine_fp32_vs_int8": {
+      "mean": 0.90756,
+      "std": 0.01921,
+      "min": 0.80709,
+      "p05": 0.87491,
+      "p50": 0.90993
+    }
+  },
+  "numerical_example": {
+    "case_id": "05",
+    "pixel_yx": [
+      56,
+      56
+    ],
+    "rgb_uint8": [
+      230,
+      193,
+      187
+    ],
+    "normalized_float32": [
+      0.803922,
+      0.513725,
+      0.466667
+    ],
+    "input_int8": [
+      103,
+      66,
+      60
+    ],
+    "output_first4_int8": [
+      -7,
+      22,
+      -8,
+      -3
+    ],
+    "output_first4_float32": [
+      -0.21875,
+      0.6875,
+      -0.25,
+      -0.09375
+    ]
+  },
+  "demo_query_expected": {
+    "05": {
+      "role": "query_enrolled_diff_session",
+      "demo_id": "DEMO_P001",
+      "expected_decision": "DEMO_P001",
+      "expected_cosine_score": 0.60682,
+      "rejected_reason": ""
+    },
+    "06": {
+      "role": "query_unknown",
+      "demo_id": "DEMO_UNK01",
+      "expected_decision": "UNKNOWN",
+      "expected_cosine_score": 0.05933,
+      "rejected_reason": "below_threshold"
+    }
+  }
+}
