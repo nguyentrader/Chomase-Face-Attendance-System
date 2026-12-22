@@ -1,0 +1,13 @@
+idf_component_register(
+    SRCS
+        "storage.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        common
+        employee
+        attendance
+        spiffs
+        freertos
+        log
+)

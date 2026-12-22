@@ -1,0 +1,20 @@
+idf_component_register(
+    SRCS
+        "app_main.cpp"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        common
+        storage
+        rtc
+        employee
+        attendance
+        network
+        sync
+        camera
+        display
+        face_ai
+        esp_timer
+        esp_driver_uart
+        esp_netif
+)

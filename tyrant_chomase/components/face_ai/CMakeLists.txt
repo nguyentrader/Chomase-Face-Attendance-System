@@ -1,0 +1,13 @@
+idf_component_register(
+    SRCS
+        "face_ai.cpp"
+    INCLUDE_DIRS
+        "include"
+    EMBED_FILES
+        "models/face.espdl"
+    REQUIRES
+        esp-dl
+        human_face_detect
+        spiffs
+        esp_timer
+)

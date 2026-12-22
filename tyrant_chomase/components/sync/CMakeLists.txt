@@ -1,0 +1,21 @@
+idf_component_register(
+    SRCS
+        "sync.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        common
+        rtc
+        network
+        employee
+        attendance
+        storage
+        esp_http_server
+        esp_http_client
+        esp_netif
+        lwip
+        mbedtls
+        nvs_flash
+        freertos
+        log
+)

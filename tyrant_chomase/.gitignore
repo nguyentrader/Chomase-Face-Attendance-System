@@ -1,0 +1,34 @@
+# ESP-IDF build & local config artifacts
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+*.bin
+*.elf
+*.map
+*.bak
+*.tmp
+
+# Local IDE / machine-specific paths
+.vscode/
+.clangd
+compile_commands.json
+
+# Prevent accidentally committing personal employee photos in batch_import/
+batch_import/**/*.jpg
+batch_import/**/*.jpeg
+batch_import/**/*.png
+batch_import/**/*.webp
+batch_import/**/*.bmp
+batch_import/*.jpg
+batch_import/*.jpeg
+batch_import/*.png
+batch_import/*.webp
+batch_import/*.bmp
+
+# OS files
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
