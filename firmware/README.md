@@ -1,4 +1,4 @@
-# TYRANT CHOMASE — Hệ thống Chấm công Khuôn mặt AIoT (ESP32-S3)
+# CHOMASE Firmware — Hệ thống Chấm công Khuôn mặt AIoT (ESP32-S3)
 
 Hệ thống chấm công nhận diện khuôn mặt chạy trực tiếp trên vi điều khiển **ESP32-S3 N16R8** (`16MB Flash + 8MB Octal PSRAM + Camera OV3660/OV2640 + LCD ST7789 240×320`), tích hợp giao diện Web quản trị và đồng bộ Webhook.
 
