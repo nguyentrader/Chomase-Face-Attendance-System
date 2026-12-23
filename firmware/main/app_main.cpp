@@ -1,5 +1,5 @@
 /**
- * TYRANT CHOMASE - Complete AIoT Face Attendance System (ESP32-S3)
+ * CHOMASE - Complete AIoT Face Attendance System (ESP32-S3)
  *
  * Integrated Components (10 modules):
  * - Core 0 (camera_display_task): OV3660 QVGA Camera -> ST7789 LCD preview,
@@ -38,7 +38,7 @@
 #include "storage.h"
 #include "sync.h"
 
-static const char *TAG = "TYRANT_CHOMASE";
+static const char *TAG = "CHOMASE";
 
 /* Camera preview rectangle on 240x320 ST7789 LCD (shifted up to y=43 to leave 101px for employee card) */
 static constexpr int CAMERA_PREVIEW_X = 17;
