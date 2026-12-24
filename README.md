@@ -268,8 +268,8 @@ Replace `PORT` with the serial port connected to the ESP32-S3.
 | Member | Responsibility |
 |---|---|
 | **Lê Trần Nguyên (黎陳原)** | Firmware Design and Development |
-| **Võ Đăng Khoa** | AI Model Training |
-| **Trần Khắc Tâm** | Model Integration into Firmware and Hardware Circuit Design |
+| **Võ Đăng Khoa (武登科)** | AI Model Training |
+| **Trần Khắc Tâm (陳刻心)** | Model Integration into Firmware and Hardware Circuit Design |
 
 ## 16. Research and Usage
 
